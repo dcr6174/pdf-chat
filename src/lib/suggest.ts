@@ -1,5 +1,7 @@
-import { isStopword, tokenize, wordCount } from './text';
-import type { PageText } from './chunk';
+import { isStopword, tokenize, wordCount, splitSentences } from './text';
+import type { PageText, Chunk } from './chunk';
+import { BM25 } from './bm25';
+import { selectAnswer, type Answer } from './answer';
 
 /** Short, title-like lines that look like section headings. Numbering like "4." or "Section 2:" is stripped. */
 export function findHeadings(pages: PageText[]): string[] {
@@ -79,4 +81,47 @@ export function suggestQuestions(pages: PageText[], max = 4): string[] {
     questions.push(`What is said about the ${term}?`);
   }
   return questions;
+}
+
+
+/** Resolve a generated section question directly to the text following its heading. */
+export function sectionAnswer(question: string, pages: PageText[]): Answer | undefined {
+  const target = question.match(/^what does the\s+[“"‘'](.+?)[”"’']\s+section say[?.!]*$/i)?.[1];
+  if (!target) return undefined;
+  const normalize = (s: string) => s.normalize('NFC').trim().toLowerCase();
+  const sentences: Answer['sentences'] = [];
+  let found = false;
+  for (const page of pages) {
+    let lines: string[] = [];
+    const flush = () => {
+      for (const text of splitSentences(lines.join('\n'))) {
+        if (wordCount(text) >= 3) sentences.push({ text, page: page.page, chunkId: -1, score: 1, coverage: 1 });
+      }
+      lines = [];
+    };
+    for (const line of page.text.split('\n')) {
+      const heading = findHeadings([{page: page.page, text: line}])[0];
+      if (heading && normalize(heading) === normalize(target)) {
+        if (found) { flush(); break; }
+        found = true;
+        continue;
+      }
+      if (!found) continue;
+      if (heading) { flush(); return sentences.length ? {abstained: false, confidence: 1, sentences: sentences.slice(0, 3)} : undefined; }
+      lines.push(line);
+    }
+    flush();
+    if (sentences.length >= 3) break;
+  }
+  return sentences.length ? {abstained: false, confidence: 1, sentences: sentences.slice(0, 3)} : undefined;
+}
+
+/** Only present starter questions that can actually be answered by current document evidence. */
+export function groundedSuggestions(pages: PageText[], chunks: Chunk[], max = 4): string[] {
+  const index = new BM25(chunks.map(c => c.text));
+  return suggestQuestions(pages, max).filter(q => {
+    if (sectionAnswer(q, pages)) return true;
+    const ranked = index.search(q, 8).map((hit, rank) => ({chunk: chunks[hit.index], rank}));
+    return !selectAnswer(q, ranked, t => index.idf(t)).abstained;
+  });
 }
