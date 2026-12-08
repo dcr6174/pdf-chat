@@ -1,4 +1,4 @@
-import { tokenize } from './text';
+import { tokenize, retrievalQuestion } from './text';
 
 export interface Hit {
   index: number;
@@ -54,7 +54,7 @@ export class BM25 {
 
   /** Top `k` documents with a positive score, best first. */
   search(query: string, k = 10): Hit[] {
-    const terms = [...new Set(tokenize(query))];
+    const terms = [...new Set(tokenize(retrievalQuestion(query)))];
     if (!terms.length) return [];
     const hits: Hit[] = [];
     for (let i = 0; i < this.size; i++) {
