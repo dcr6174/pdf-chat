@@ -5,7 +5,7 @@ import { reciprocalRankFusion, rankByVector, cosine } from './lib/rrf';
 import { selectAnswer, ABSTAIN_MESSAGE, type Answer, type RankedChunk } from './lib/answer';
 import { formatCitation, parseCitations } from './lib/cite';
 import { locate, overlapping } from './lib/locate';
-import { suggestQuestions } from './lib/suggest';
+import { groundedSuggestions, sectionAnswer } from './lib/suggest';
 import { AI, webgpuSupport } from './ai';
 import { attachCitations } from './lib/ground';
 import { buildGroundedPrompt } from './prompt';
@@ -135,7 +135,7 @@ function showWorkspace(name: string, words: number) {
   $<HTMLInputElement>('question').value = '';
   $('introMeta').textContent = `${name}: ${n} page${n === 1 ? '' : 's'}, ${words.toLocaleString()} words, ${state.chunks.length} passages indexed.`;
   for (const m of [...$('messages').querySelectorAll('.msg')]) m.remove();
-  renderSuggestions(['Summarize this document', ...suggestQuestions(removeRepeatedLines(state.doc!.pages), 3)]);
+  renderSuggestions(['Summarize this document', ...groundedSuggestions(removeRepeatedLines(state.doc!.pages), state.chunks, 3)]);
   buildPreview();
   $<HTMLInputElement>('question').focus({ preventScroll: true });
 }
@@ -312,6 +312,13 @@ async function ask(question: string) {
       if (sentences.length) bot.append(list);
       else bot.append(el('p', 'abstain', 'Not enough readable text to make an overview.'));
     } else {
+      const direct = sectionAnswer(question, removeRepeatedLines(state.doc!.pages));
+      if (direct) {
+        bot.replaceChildren();
+        renderAnswer(bot, direct, [], 'Matched document section');
+        previousTopic = question;
+        return;
+      }
       const query = contextualQuestion(question, previousTopic);
       const { ranked, method, note } = await retrieve(query);
       const answer = selectAnswer(query, ranked, (t) => state.bm25!.idf(t));
