@@ -9,6 +9,7 @@ import { suggestQuestions } from './lib/suggest';
 import { AI, webgpuSupport } from './ai';
 import { attachCitations } from './lib/ground';
 import { buildGroundedPrompt } from './prompt';
+import { contextualQuestion, isSummaryRequest, summarizeChunks } from './lib/conversation';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
@@ -32,6 +33,7 @@ const ai = new AI();
 const pageEls = new Map<number, HTMLElement>();
 let observer: IntersectionObserver | null = null;
 let documentRequest = 0;
+let previousTopic = '';
 const storage = { get(key: string) { try { return localStorage.getItem(key); } catch { return null; } }, set(key: string, value: string) { try { localStorage.setItem(key, value); } catch { /* optional */ } }, remove(key: string) { try { localStorage.removeItem(key); } catch { /* optional */ } } };
 
 // ---------- Loading ----------
@@ -94,12 +96,13 @@ function showWorkspace(name: string, words: number) {
   $('docName').textContent = name;
   $('docName').title = name;
   const n = state.doc!.pages.length;
+  previousTopic = '';
   $('intro').hidden = false;
   $('introTitle').textContent = 'Ready.';
   $<HTMLInputElement>('question').value = '';
   $('introMeta').textContent = `${name}: ${n} page${n === 1 ? '' : 's'}, ${words.toLocaleString()} words, ${state.chunks.length} passages indexed.`;
   for (const m of [...$('messages').querySelectorAll('.msg')]) m.remove();
-  renderSuggestions(suggestQuestions(removeRepeatedLines(state.doc!.pages), 4));
+  renderSuggestions(['Summarize this document', ...suggestQuestions(removeRepeatedLines(state.doc!.pages), 3)]);
   buildPreview();
   $<HTMLInputElement>('question').focus({ preventScroll: true });
 }
@@ -115,6 +118,7 @@ function resetToLanding() {
   $('suggestions').replaceChildren();
   $('docName').textContent = '';
   const old = state.doc;
+  previousTopic = '';
   state.doc = null;
   state.chunks = [];
   state.bm25 = null;
@@ -262,11 +266,30 @@ async function ask(question: string) {
   $('messages').append(bot);
   scrollChat();
   try {
-    const { ranked, method, note } = await retrieve(question);
-    const answer = selectAnswer(question, ranked, (t) => state.bm25!.idf(t));
-    bot.replaceChildren();
-    renderAnswer(bot, answer, ranked, method, note);
-    if (!answer.abstained && state.generate === 'on') await writeAnswer(bot, question, ranked);
+    if (isSummaryRequest(question)) {
+      const sentences = summarizeChunks(state.chunks);
+      bot.replaceChildren();
+      bot.append(el('p', 'label', 'Document overview · selected excerpts'));
+      const list = el('ul', 'summary-list');
+      for (const s of sentences) {
+        const item = el('li');
+        item.append(document.createTextNode(s.text + ' '), citeButton([s.page], [s.text]));
+        list.append(item);
+      }
+      if (sentences.length) bot.append(list);
+      else bot.append(el('p', 'abstain', 'Not enough readable text to make an overview.'));
+    } else {
+      const query = contextualQuestion(question, previousTopic);
+      const { ranked, method, note } = await retrieve(query);
+      const answer = selectAnswer(query, ranked, (t) => state.bm25!.idf(t));
+      bot.replaceChildren();
+      if (query !== question) bot.append(el('p', 'muted small', 'Searching with context from your previous question.'));
+      renderAnswer(bot, answer, ranked, method, note);
+      if (!answer.abstained) {
+        if (query === question) previousTopic = question;
+        if (state.generate === 'on') await writeAnswer(bot, query, ranked);
+      }
+    }
   } catch (err) {
     console.warn(err);
     bot.replaceChildren(el('p', 'error', 'Something went wrong while answering. Please try again.'));
