@@ -12,14 +12,14 @@ interface TesseractApi {
   createWorker(lang: string, oem: number, options: { workerPath: string; corePath: string; langPath: string; workerBlobURL: boolean; logger: (m: { status: string; progress: number }) => void }): Promise<OcrWorker>;
 }
 
-const assets = new URL('ocr/', document.baseURI);
+const assetRoot = () => new URL('ocr/', document.baseURI);
 const getApi = () => (window as Window & { Tesseract?: TesseractApi }).Tesseract;
 let script: Promise<TesseractApi> | undefined;
 function loadApi(): Promise<TesseractApi> {
   if (getApi()) return Promise.resolve(getApi()!);
   if (!script) script = new Promise<TesseractApi>((resolve, reject) => {
     const tag = document.createElement('script');
-    tag.src = new URL('tesseract.min.js', assets).href;
+    tag.src = new URL('tesseract.min.js', assetRoot()).href;
     tag.onload = () => getApi() ? resolve(getApi()!) : reject(new Error('OCR runtime unavailable'));
     tag.onerror = () => reject(new Error('OCR runtime could not be downloaded'));
     document.head.append(tag);
@@ -31,7 +31,7 @@ export function needsOcr(page: LoadedPage): boolean {
   return (page.text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0) < 5;
 }
 
-function pageText(data: {text: string; blocks?: Block[] | null}, width: number, height: number): {text: string; spans: TextSpan[]} {
+export function pageText(data: {text: string; blocks?: Block[] | null}, width: number, height: number): {text: string; spans: TextSpan[]} {
   let text = '';
   const spans: TextSpan[] = [];
   for (const block of data.blocks ?? []) for (const para of block.paragraphs ?? []) for (const line of para.lines ?? []) {
@@ -56,6 +56,7 @@ export async function recognizeScans(doc: LoadedDoc, signal: AbortSignal, status
   signal.throwIfAborted();
   status('Preparing English OCR on your device…');
   const api = await loadApi();
+  const assets = assetRoot();
   signal.throwIfAborted();
   let current = 0;
   let worker: OcrWorker | undefined;
