@@ -31,11 +31,13 @@
     <input type="file" id="file" accept="application/pdf,.pdf" hidden>
     <span class="drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 3v5h5M12 11v6m-3-3 3-3 3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
     <strong>Drop a PDF here</strong>
-    <span class="drop-hint">Contracts, manuals, reports. Up to a few hundred pages.</span>
+    <span class="drop-hint">Text PDFs, scanned documents, contracts and reports.</span>
     <span class="btn primary" aria-hidden="true">Choose a PDF</span>
   </label>
   <p class="or"><button class="btn ghost" id="sample" type="button">Try the sample</button><span class="muted small">A fictional tenancy agreement, 3 pages</span></p>
+  <div class="ocr-options"><label><input type="checkbox" id="ocrEnabled" checked> Recognize scanned pages (English OCR)</label><p class="muted small">Runs on your device. Downloads the OCR engine only when needed.</p></div>
   <p class="status" id="loadStatus" role="status" aria-live="polite"></p>
+  <button type="button" class="btn ghost" id="cancelLoad" hidden>Cancel loading</button>
 
   <section class="how" aria-label="How it works">
     <div><span class="step">1</span><h2>Open a PDF</h2><p>The text is read page by page, right here in your browser.</p></div>
@@ -77,7 +79,7 @@
 </main>
 
 <footer class="foot">
-  <p>Your PDF is never uploaded. It is read, searched and answered in this tab, and forgotten when you close it. The only network use is an optional one-time AI model download from Hugging Face, and only if you turn it on.</p>
+  <p>Your PDF is never uploaded. It is read, searched and answered in this tab, and forgotten when you close it. OCR assets load from this website when needed. Optional AI models download from Hugging Face only if you enable them.</p>
   <p class="muted">Open source, MIT licensed. <a href="https://github.com/dcr6174/pdf-chat">Source on GitHub</a> &middot; from the maker of <a href="https://pdf-studio.in">PDF Studio</a>.</p>
 </footer>
 <script type="module" src="/src/main.ts"></script>
