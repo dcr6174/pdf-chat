@@ -15,31 +15,32 @@
     <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect x="5" y="3" width="19" height="25" rx="3" fill="var(--accent)"/><rect x="14" y="15" width="14" height="11" rx="3" fill="var(--warm)"/></svg>
     <span>PDF Chat</span>
   </a>
-  <span class="badge" title="Your PDF is read by this page in your browser. It is never uploaded."><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.6 8 11 4.6-1.4 8-6 8-11V5l-8-3Z" fill="none" stroke="currentColor" stroke-width="2"/></svg>Stays on your device</span>
+  <span class="badge" title="Your PDF is read by this page in your browser. It is never uploaded."><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.6 8 11 4.6-1.4 8-6 8-11V5l-8-3Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Stays on your device</span>
   <div class="doc-actions" hidden>
     <span class="doc-name" id="docName"></span>
-    <button class="ghost" id="newDoc" type="button">Open another PDF</button>
+    <button class="btn ghost sm" id="newDoc" type="button" aria-label="Open another PDF"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Open another PDF</span></button>
   </div>
 </header>
 
 <main id="landing" class="landing">
   <section class="hero">
-    <h1>Ask your PDF a question.<br><span>Get the answer with the page it came from.</span></h1>
-    <p class="lede">Drop in a contract, manual or report and ask in plain words. PDF Chat finds the passages that answer you and quotes them with page citations you can click. It all happens in this browser tab.</p>
+    <h1>Ask your PDF a question.</h1>
+    <p class="lede">Get answers quoted from the document, each with the page it came from.</p>
   </section>
   <label class="drop" id="drop" tabindex="0">
     <input type="file" id="file" accept="application/pdf,.pdf" hidden>
-    <svg viewBox="0 0 48 48" width="44" height="44" aria-hidden="true"><path d="M14 6h14l10 10v26a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M28 6v10h10M24 22v12m-5-5 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span class="drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 3v5h5M12 11v6m-3-3 3-3 3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
     <strong>Drop a PDF here</strong>
-    <span>or <u>choose a file</u></span>
+    <span class="drop-hint">Contracts, manuals, reports. Up to a few hundred pages.</span>
+    <span class="btn primary" aria-hidden="true">Choose a PDF</span>
   </label>
-  <p class="or"><button class="link" id="sample" type="button">Try the sample</button> <span class="muted">(a fictional tenancy agreement, 3 pages)</span></p>
+  <p class="or"><button class="btn ghost" id="sample" type="button">Try the sample</button><span class="muted small">A fictional tenancy agreement, 3 pages</span></p>
   <p class="status" id="loadStatus" role="status" aria-live="polite"></p>
 
   <section class="how" aria-label="How it works">
-    <div><h2>Read locally</h2><p>pdf.js extracts the text page by page inside your browser.</p></div>
-    <div><h2>Find the passages</h2><p>BM25 keyword search, optionally blended with an on-device embedding model.</p></div>
-    <div><h2>Quote, with pages</h2><p>The best sentences are shown as the answer, each with a <span class="cite-demo">p. 3</span> link to the page.</p></div>
+    <div><span class="step">1</span><h2>Open a PDF</h2><p>The text is read page by page, right here in your browser.</p></div>
+    <div><span class="step">2</span><h2>Ask in plain words</h2><p>PDF Chat finds the passages that answer your question.</p></div>
+    <div><span class="step">3</span><h2>Check the source</h2><p>Every answer quotes the document with a <span class="cite-demo">p. 3</span> link to the page.</p></div>
   </section>
 </main>
 
@@ -49,8 +50,13 @@
   </section>
   <section class="chat" aria-label="Chat">
     <div class="settings">
-      <label class="toggle"><input type="checkbox" id="semantic"><span class="track" aria-hidden="true"></span><span>Smarter search with on-device embeddings <small>(downloads ~23 MB once)</small></span></label>
-      <label class="toggle"><input type="checkbox" id="generate"><span class="track" aria-hidden="true"></span><span>Use on-device AI to write answers <small id="genNote">(downloads ~500 MB once, needs WebGPU)</small></span></label>
+      <details class="options">
+        <summary><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="2"/></svg>Answer options<span class="muted">Optional on-device AI</span></summary>
+        <div class="options-body">
+          <label class="toggle"><input type="checkbox" id="semantic"><span class="track" aria-hidden="true"></span><span>Smarter search with on-device embeddings <small>(downloads ~23 MB once)</small></span></label>
+          <label class="toggle"><input type="checkbox" id="generate"><span class="track" aria-hidden="true"></span><span>Use on-device AI to write answers <small id="genNote">(downloads ~500 MB once, needs WebGPU)</small></span></label>
+        </div>
+      </details>
       <div class="model-status" id="modelStatus" role="status" aria-live="polite" hidden>
         <span id="modelText"></span>
         <progress id="modelProgress" max="1" value="0"></progress>
@@ -59,19 +65,19 @@
     <div class="messages" id="messages" aria-live="polite">
       <div class="intro" id="intro">
         <p><strong id="introTitle">Ready.</strong> <span id="introMeta"></span></p>
-        <p class="muted">Answers are quoted from the document. If it doesn't cover your question, PDF Chat will say so instead of guessing.</p>
+        <p class="muted">Ask anything below, or start with a suggestion. Answers are quoted from the document; if it doesn't cover your question, PDF Chat says so instead of guessing.</p>
       </div>
     </div>
     <div class="suggestions" id="suggestions"></div>
     <form class="ask" id="askForm" autocomplete="off">
-      <input id="question" type="text" placeholder="Ask about this document..." aria-label="Your question" enterkeyhint="send">
+      <input id="question" type="text" placeholder="Ask about this document" aria-label="Your question" enterkeyhint="send">
       <button type="submit" id="askBtn" aria-label="Ask"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 12h14m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </form>
   </section>
 </main>
 
 <footer class="foot">
-  <p><strong>Privacy:</strong> your PDF is never uploaded. It is read, searched and answered in this tab, and forgotten when you close it. The only network use is the optional one-time download of an AI model from Hugging Face, and only if you turn it on.</p>
+  <p>Your PDF is never uploaded. It is read, searched and answered in this tab, and forgotten when you close it. The only network use is an optional one-time AI model download from Hugging Face, and only if you turn it on.</p>
   <p class="muted">Open source, MIT licensed. <a href="https://github.com/dcr6174/pdf-chat">Source on GitHub</a> &middot; from the maker of <a href="https://pdf-studio.in">PDF Studio</a>.</p>
 </footer>
 <script type="module" src="/src/main.ts"></script>

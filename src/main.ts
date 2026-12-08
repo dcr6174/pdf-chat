@@ -62,7 +62,7 @@ async function openData(data: ArrayBuffer, name: string) {
     if (state.semantic === 'on') void indexVectors();
   } catch (err) {
     console.warn(err);
-    const msg = err instanceof Error && err.name === 'PasswordException' ? 'This PDF is password protected.' : 'Could not read this PDF.';
+    const msg = err instanceof Error && err.name === 'PasswordException' ? 'This PDF is password protected. Remove the password (for example with your PDF viewer) and try again.' : 'Could not read this PDF. It may be damaged or not a real PDF. Try another file.';
     setLoadStatus(msg, true);
   }
 }
@@ -460,7 +460,7 @@ $('sample').addEventListener('click', async () => {
     if (!res.ok) throw new Error(String(res.status));
     await openData(await res.arrayBuffer(), 'Sample tenancy agreement (fictional).pdf');
   } catch {
-    setLoadStatus('Could not load the sample.', true);
+    setLoadStatus('Could not load the sample. Check your connection and try again.', true);
   }
 });
 $('newDoc').addEventListener('click', resetToLanding);
