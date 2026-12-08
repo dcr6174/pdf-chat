@@ -10,6 +10,7 @@ import { AI, webgpuSupport } from './ai';
 import { attachCitations } from './lib/ground';
 import { buildGroundedPrompt } from './prompt';
 import { contextualQuestion, isSummaryRequest, summarizeChunks } from './lib/conversation';
+import { recognizeScans, needsOcr } from './ocr';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
@@ -34,6 +35,7 @@ const pageEls = new Map<number, HTMLElement>();
 let observer: IntersectionObserver | null = null;
 let documentRequest = 0;
 let previousTopic = '';
+let loadAbort: AbortController | null = null;
 const storage = { get(key: string) { try { return localStorage.getItem(key); } catch { return null; } }, set(key: string, value: string) { try { localStorage.setItem(key, value); } catch { /* optional */ } }, remove(key: string) { try { localStorage.removeItem(key); } catch { /* optional */ } } };
 
 // ---------- Loading ----------
@@ -49,16 +51,38 @@ async function openFile(file: File) {
 }
 
 async function openData(data: ArrayBuffer, name: string) {
-  if (state.busy) return;
+  if (state.busy || loadAbort) return;
+  if (!$('workspace').hidden) resetToLanding();
   const request = ++documentRequest;
+  const controller = new AbortController();
+  loadAbort = controller;
+  const signal = controller.signal;
+  const useOcr = $<HTMLInputElement>('ocrEnabled').checked;
+  $<HTMLButtonElement>('sample').disabled = true;
+  $<HTMLInputElement>('file').disabled = true;
+  $<HTMLInputElement>('ocrEnabled').disabled = true;
+  $('cancelLoad').hidden = false;
   setLoadStatus('Reading the PDF...');
   let pending: LoadedDoc | null = null;
   try {
-    const doc = pending = await loadPdf(data, (done, total) => { if (request === documentRequest) setLoadStatus(`Reading page ${done} of ${total}...`); });
+    const doc = pending = await loadPdf(data, (done, total) => { if (request === documentRequest && !signal.aborted) setLoadStatus(`Reading page ${done} of ${total}...`); });
     if (request !== documentRequest || state.busy) { await doc.destroy(); return; }
+    signal.throwIfAborted();
+    let recognized = 0;
+    let ocrWarning = '';
+    if (useOcr && doc.pages.some(needsOcr)) {
+      try {
+        recognized = await recognizeScans(doc, signal, message => setLoadStatus(message));
+      } catch (err) {
+        signal.throwIfAborted();
+        console.warn('OCR failed', err);
+        ocrWarning = 'OCR could not finish. Some scanned pages may be missing from search.';
+      }
+    }
+    signal.throwIfAborted();
     const words = doc.pages.reduce((n, p) => n + (p.text.match(/\S+/g)?.length ?? 0), 0);
     if (words < 5) {
-      setLoadStatus('No selectable text found. This looks like a scanned PDF; run OCR on it first (for example with PDF Studio) and try again.', true);
+      setLoadStatus(ocrWarning || (useOcr ? 'No readable text found. Try a clearer English scan or a text-based PDF.' : 'No selectable text found. Enable English OCR and open the file again.'), true);
       await doc.destroy();
       return;
     }
@@ -73,13 +97,22 @@ async function openData(data: ArrayBuffer, name: string) {
     state.vectors = null;
     setLoadStatus('');
     showWorkspace(name, words);
+    if (recognized) $('introMeta').append(document.createTextNode(` OCR: ${recognized} page(s). Check recognized text against the scan.`));
+    if (ocrWarning) $('introMeta').append(document.createTextNode(' ' + ocrWarning));
     if (state.semantic === 'on') void indexVectors();
   } catch (err) {
     if (pending) void pending.destroy().catch(console.warn);
     if (request !== documentRequest) return;
+    if (signal.aborted) { setLoadStatus('Loading cancelled.'); return; }
     console.warn(err);
     const msg = err instanceof Error && err.name === 'PasswordException' ? 'This PDF is password protected. Remove the password (for example with your PDF viewer) and try again.' : 'Could not read this PDF. It may be damaged or not a real PDF. Try another file.';
     setLoadStatus(msg, true);
+  } finally {
+    if (loadAbort === controller) loadAbort = null;
+    $('cancelLoad').hidden = true;
+    $<HTMLButtonElement>('sample').disabled = false;
+    $<HTMLInputElement>('file').disabled = false;
+    $<HTMLInputElement>('ocrEnabled').disabled = false;
   }
 }
 
@@ -527,6 +560,10 @@ $('sample').addEventListener('click', async () => {
   }
 });
 $('newDoc').addEventListener('click', resetToLanding);
+$('cancelLoad').addEventListener('click', () => {
+  loadAbort?.abort();
+  setLoadStatus('Cancelling after the current processing step…');
+});
 $('askForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const input = $<HTMLInputElement>('question');
