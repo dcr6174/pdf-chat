@@ -92,3 +92,13 @@ export function splitSentences(text: string): string[] {
   }
   return sentences;
 }
+
+
+/** Remove only the known UI question templates, not substantive terms in free-form questions. */
+export function retrievalQuestion(question: string): string {
+  const q = question.trim();
+  const section = q.match(/^what does the\s+[“"‘'](.+?)[”"’']\s+section say[?.!]*$/i);
+  if (section) return section[1].trim();
+  const topic = q.match(/^what is said about the\s+(.+?)[?.!]*$/i);
+  return topic ? topic[1].trim() : q;
+}
