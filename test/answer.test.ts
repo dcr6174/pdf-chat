@@ -112,7 +112,7 @@ describe('scoring helpers', () => {
 
 describe('live sample suggested-question regression', () => {
   const sample = chunkPages([
-    { page: 1, text: '3. Rent\nThe rent is 1,150 pounds per calendar month. Rent is payable in advance on the 1st day of each month by standing order to the account named in Schedule A. If rent is more than 14 days late, the Landlord may charge interest at 3% above the Bank of England base rate on the late amount.' },
+    { page: 1, text: 'After the fixed term the tenancy continues on a rolling monthly basis unless either party ends it.\n3. Rent\nThe rent is 1,150 pounds per calendar month. Rent is payable in advance on the 1st day of each month by standing order to the account named in Schedule A. If rent is more than 14 days late, the Landlord may charge interest at 3% above the Bank of England base rate on the late amount.' },
     { page: 2, text: '5. Bills and utilities\nThe Tenant is responsible for electricity, gas, water, broadband and council tax from the start date.' },
     { page: 3, text: '9. Access and inspections\nThe Landlord or their agent may inspect the property up to four times a year.' },
   ]);
