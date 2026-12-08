@@ -1,0 +1,33 @@
+{
+  "name": "pdf-chat",
+  "version": "0.1.0",
+  "description": "Ask questions about a PDF and get answers with page citations. Runs entirely in your browser.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "sample": "python3 scripts/make-sample.py",
+    "check": "npm run build && npm test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dcr6174/pdf-chat.git"
+  },
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/dcr6174/pdf-chat/issues"
+  },
+  "homepage": "https://github.com/dcr6174/pdf-chat#readme",
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^5.4.21",
+    "vitest": "^2.1.9"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "private": true,
+  "type": "module"
+}
