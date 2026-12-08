@@ -8,6 +8,10 @@ PDF Chat reads a PDF in your browser, finds the passages that answer your questi
 
 <img src="docs/screenshot-mobile.png" alt="PDF Chat on a phone" width="260">
 
+## Use it
+
+Open [PDF Chat](https://dcr6174.github.io/pdf-chat/), choose a text-based PDF or try the fictional sample, and ask a question. Click **Summarize this document** for an extractive overview with page references. Short follow-up questions can reuse the previous successfully answered topic; this is lightweight retrieval context, not a full conversational language model. Use Answer options for optional on-device semantic search and written answers.
+
 ## Privacy
 
 - Your PDF is **never uploaded**. It's read, indexed and searched in the tab and forgotten when you close it.
@@ -31,7 +35,7 @@ Everything in step 2–4 is pure TypeScript with no DOM access ([`src/lib`](src/
 ```bash
 npm install
 npm run dev      # local server
-npm test         # 46 unit tests: chunking, BM25, RRF, sentence selection, abstention, citations, suggestions
+npm test         # unit tests: chunking, BM25, RRF, sentence selection, abstention, citations, suggestions
 npm run build    # static site in dist/
 npm run sample   # regenerate public/sample.pdf (needs Python + reportlab)
 ```
@@ -41,6 +45,8 @@ The sample (`public/sample.pdf`) is a **fictional** tenancy agreement. None of t
 Pushing to `main` runs the tests, builds and deploys to GitHub Pages (`.github/workflows/pages.yml`).
 
 ## Limitations
+
+- Summaries select representative passages rather than generating new prose. Follow-up context uses simple language heuristics and may not resolve ambiguous references; ask a standalone question when necessary.
 
 - **Scanned PDFs** have no text layer. PDF Chat tells you, but it doesn't run OCR.
 - Extractive answers quote the document rather than reason over it. Questions that need several facts combined, arithmetic or yes/no judgements get the relevant quotes, not a conclusion.
