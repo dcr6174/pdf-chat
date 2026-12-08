@@ -8,11 +8,21 @@ PDF Chat reads a PDF in your browser, finds the passages that answer your questi
 
 <img src="docs/screenshot-mobile.png" alt="PDF Chat on a phone" width="260">
 
+## Use it
+
+Open [PDF Chat](https://dcr6174.github.io/pdf-chat/), choose a text-based or scanned English PDF, or try the fictional sample, and ask a question. Click **Summarize this document** for an extractive overview with page references. Short follow-up questions can reuse the previous successfully answered topic; this is lightweight retrieval context, not a full conversational language model. Use Answer options for optional on-device semantic search and written answers.
+
+## Scanned PDFs and OCR
+
+English OCR is enabled by default and can be turned off before opening a PDF. Pages without sufficient selectable text are rendered and recognized locally with Tesseract.js 6.0.1. The OCR engine, WebAssembly core and English language data are served from this site's own origin and loaded only when needed. Recognized text is indexed with original page numbers and word-position highlights where available. Verify OCR quotations against the original scan.
+
+The development and production build scripts prepare version-pinned OCR assets using npm pack. No document is sent to an OCR API. An initial network connection is needed to install dependencies and prepare assets.
+
 ## Privacy
 
 - Your PDF is **never uploaded**. It's read, indexed and searched in the tab and forgotten when you close it.
 - No accounts, analytics, cookies or font CDNs. The page makes no network requests while you load a PDF and ask questions.
-- The only network use is **optional**: if you turn on smarter search or AI-written answers, the model is downloaded **once** from Hugging Face and kept in your browser's cache. The ONNX runtime that runs it is served from this site.
+- OCR assets are fetched from the site itself when needed. External AI model network use is **optional**: if you turn on smarter search or AI-written answers, the model is downloaded **once** from Hugging Face and kept in your browser's cache. The ONNX runtime that runs it is served from this site.
 
 ## How it works
 
@@ -31,7 +41,7 @@ Everything in step 2–4 is pure TypeScript with no DOM access ([`src/lib`](src/
 ```bash
 npm install
 npm run dev      # local server
-npm test         # 46 unit tests: chunking, BM25, RRF, sentence selection, abstention, citations, suggestions
+npm test         # unit tests: chunking, BM25, RRF, sentence selection, abstention, citations, suggestions
 npm run build    # static site in dist/
 npm run sample   # regenerate public/sample.pdf (needs Python + reportlab)
 ```
@@ -42,7 +52,9 @@ Pushing to `main` runs the tests, builds and deploys to GitHub Pages (`.github/w
 
 ## Limitations
 
-- **Scanned PDFs** have no text layer. PDF Chat tells you, but it doesn't run OCR.
+- Summaries select representative passages rather than generating new prose. Follow-up context uses simple language heuristics and may not resolve ambiguous references; ask a standalone question when necessary.
+
+- **OCR:** English printed text only. OCR runs on pages with fewer than five detected words; images embedded in otherwise text-rich pages are not recognized. Handwriting, poor scans and complex layouts may produce errors. Cancellation takes effect after the current processing step.
 - Extractive answers quote the document rather than reason over it. Questions that need several facts combined, arithmetic or yes/no judgements get the relevant quotes, not a conclusion.
 - Keyword search needs some word overlap with the document. Semantic search helps with paraphrases, but abstention is deliberately conservative, so a question in very different words may get "couldn't find".
 - Tables and multi-column layouts come out in pdf.js reading order, which can be jumbled.
@@ -52,7 +64,7 @@ Pushing to `main` runs the tests, builds and deploys to GitHub Pages (`.github/w
 
 ## Ideas
 
-- OCR for scanned PDFs (Tesseract.js) before indexing
+- Additional OCR languages and improved mixed text/image layout recognition
 - Persist the index for recently opened files in IndexedDB
 - Multi-document collections and cross-document citations
 - Better table extraction and reading order for multi-column pages

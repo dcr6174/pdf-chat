@@ -5,10 +5,12 @@ import { reciprocalRankFusion, rankByVector, cosine } from './lib/rrf';
 import { selectAnswer, ABSTAIN_MESSAGE, type Answer, type RankedChunk } from './lib/answer';
 import { formatCitation, parseCitations } from './lib/cite';
 import { locate, overlapping } from './lib/locate';
-import { suggestQuestions } from './lib/suggest';
+import { groundedSuggestions, sectionAnswer } from './lib/suggest';
 import { AI, webgpuSupport } from './ai';
 import { attachCitations } from './lib/ground';
 import { buildGroundedPrompt } from './prompt';
+import { contextualQuestion, isSummaryRequest, summarizeChunks } from './lib/conversation';
+import { recognizeScans, needsOcr } from './ocr';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
@@ -31,6 +33,10 @@ const state: State = { doc: null, chunks: [], bm25: null, vectors: null, semanti
 const ai = new AI();
 const pageEls = new Map<number, HTMLElement>();
 let observer: IntersectionObserver | null = null;
+let documentRequest = 0;
+let previousTopic = '';
+let loadAbort: AbortController | null = null;
+const storage = { get(key: string) { try { return localStorage.getItem(key); } catch { return null; } }, set(key: string, value: string) { try { localStorage.setItem(key, value); } catch { /* optional */ } }, remove(key: string) { try { localStorage.removeItem(key); } catch { /* optional */ } } };
 
 // ---------- Loading ----------
 
@@ -39,31 +45,74 @@ async function openFile(file: File) {
     setLoadStatus('That file is not a PDF.', true);
     return;
   }
-  await openData(await file.arrayBuffer(), file.name);
+  try { await openData(await file.arrayBuffer(), file.name); }
+  catch { setLoadStatus('Could not open this file. Please choose it again.', true); }
+  finally { $<HTMLInputElement>('file').value = ''; }
 }
 
 async function openData(data: ArrayBuffer, name: string) {
+  if (state.busy || loadAbort) return;
+  if (!$('workspace').hidden) resetToLanding();
+  const request = ++documentRequest;
+  const controller = new AbortController();
+  loadAbort = controller;
+  const signal = controller.signal;
+  const useOcr = $<HTMLInputElement>('ocrEnabled').checked;
+  $<HTMLButtonElement>('sample').disabled = true;
+  $<HTMLInputElement>('file').disabled = true;
+  $<HTMLInputElement>('ocrEnabled').disabled = true;
+  $('cancelLoad').hidden = false;
   setLoadStatus('Reading the PDF...');
+  let pending: LoadedDoc | null = null;
   try {
-    const doc = await loadPdf(data, (done, total) => setLoadStatus(`Reading page ${done} of ${total}...`));
+    const doc = pending = await loadPdf(data, (done, total) => { if (request === documentRequest && !signal.aborted) setLoadStatus(`Reading page ${done} of ${total}...`); });
+    if (request !== documentRequest || state.busy) { await doc.destroy(); return; }
+    signal.throwIfAborted();
+    let recognized = 0;
+    let ocrWarning = '';
+    if (useOcr && doc.pages.some(needsOcr)) {
+      try {
+        recognized = await recognizeScans(doc, signal, message => setLoadStatus(message));
+      } catch (err) {
+        signal.throwIfAborted();
+        console.warn('OCR failed', err);
+        ocrWarning = 'OCR could not finish. Some scanned pages may be missing from search.';
+      }
+    }
+    signal.throwIfAborted();
     const words = doc.pages.reduce((n, p) => n + (p.text.match(/\S+/g)?.length ?? 0), 0);
     if (words < 5) {
-      setLoadStatus('No selectable text found. This looks like a scanned PDF; run OCR on it first (for example with PDF Studio) and try again.', true);
+      setLoadStatus(ocrWarning || (useOcr ? 'No readable text found. Try a clearer English scan or a text-based PDF.' : 'No selectable text found. Enable English OCR and open the file again.'), true);
       await doc.destroy();
       return;
     }
-    if (state.doc) await state.doc.destroy();
+    const chunks = chunkPages(removeRepeatedLines(doc.pages));
+    if (!chunks.length) { setLoadStatus('No searchable passages could be extracted. Try a text-based PDF.', true); await doc.destroy(); return; }
+    const old = state.doc;
     state.doc = doc;
-    state.chunks = chunkPages(removeRepeatedLines(doc.pages));
-    state.bm25 = new BM25(state.chunks.map((c) => c.text));
+    pending = null;
+    state.chunks = chunks;
+    state.bm25 = new BM25(chunks.map((c) => c.text));
+    if (old) void old.destroy().catch(console.warn);
     state.vectors = null;
     setLoadStatus('');
     showWorkspace(name, words);
+    if (recognized) $('introMeta').append(document.createTextNode(` OCR: ${recognized} page(s). Check recognized text against the scan.`));
+    if (ocrWarning) $('introMeta').append(document.createTextNode(' ' + ocrWarning));
     if (state.semantic === 'on') void indexVectors();
   } catch (err) {
+    if (pending) void pending.destroy().catch(console.warn);
+    if (request !== documentRequest) return;
+    if (signal.aborted) { setLoadStatus('Loading cancelled.'); return; }
     console.warn(err);
     const msg = err instanceof Error && err.name === 'PasswordException' ? 'This PDF is password protected. Remove the password (for example with your PDF viewer) and try again.' : 'Could not read this PDF. It may be damaged or not a real PDF. Try another file.';
     setLoadStatus(msg, true);
+  } finally {
+    if (loadAbort === controller) loadAbort = null;
+    $('cancelLoad').hidden = true;
+    $<HTMLButtonElement>('sample').disabled = false;
+    $<HTMLInputElement>('file').disabled = false;
+    $<HTMLInputElement>('ocrEnabled').disabled = false;
   }
 }
 
@@ -80,15 +129,35 @@ function showWorkspace(name: string, words: number) {
   $('docName').textContent = name;
   $('docName').title = name;
   const n = state.doc!.pages.length;
+  previousTopic = '';
+  $('intro').hidden = false;
   $('introTitle').textContent = 'Ready.';
+  $<HTMLInputElement>('question').value = '';
   $('introMeta').textContent = `${name}: ${n} page${n === 1 ? '' : 's'}, ${words.toLocaleString()} words, ${state.chunks.length} passages indexed.`;
   for (const m of [...$('messages').querySelectorAll('.msg')]) m.remove();
-  renderSuggestions(suggestQuestions(removeRepeatedLines(state.doc!.pages), 4));
+  renderSuggestions(['Summarize this document', ...groundedSuggestions(removeRepeatedLines(state.doc!.pages), state.chunks, 3)]);
   buildPreview();
   $<HTMLInputElement>('question').focus({ preventScroll: true });
 }
 
 function resetToLanding() {
+  if (state.busy) return;
+  documentRequest++;
+  observer?.disconnect();
+  observer = null;
+  pageEls.clear();
+  $('pages').replaceChildren();
+  $('messages').querySelectorAll('.msg').forEach((m) => m.remove());
+  $('suggestions').replaceChildren();
+  $('docName').textContent = '';
+  const old = state.doc;
+  previousTopic = '';
+  state.doc = null;
+  state.chunks = [];
+  state.bm25 = null;
+  state.vectors = null;
+  if (old) void old.destroy().catch(console.warn);
+  setLoadStatus('');
   $('workspace').hidden = true;
   $('landing').hidden = false;
   (document.querySelector('.doc-actions') as HTMLElement).hidden = true;
@@ -102,15 +171,17 @@ function buildPreview() {
   container.replaceChildren();
   pageEls.clear();
   observer?.disconnect();
+  const pdf = state.doc!.pdf;
   observer = new IntersectionObserver(
     (entries) => {
       for (const e of entries) {
         if (!e.isIntersecting) continue;
         const pageEl = e.target as HTMLElement;
-        observer!.unobserve(pageEl);
+        if (!pageEl.isConnected) continue;
+        observer?.unobserve(pageEl);
         const n = Number(pageEl.dataset.page);
         const canvas = pageEl.querySelector('canvas')!;
-        renderPage(state.doc!.pdf, n, canvas, pageEl.clientWidth)
+        renderPage(pdf, n, canvas, pageEl.clientWidth)
           .then(() => pageEl.classList.add('rendered'))
           .catch((err) => console.warn('render failed', err));
       }
@@ -218,6 +289,7 @@ async function ask(question: string) {
   if (!question || !state.bm25 || state.busy) return;
   state.busy = true;
   $<HTMLButtonElement>('askBtn').disabled = true;
+  $<HTMLButtonElement>('newDoc').disabled = true;
   $('intro').hidden = true;
   const user = el('div', 'msg user');
   user.append(el('p', '', question));
@@ -227,17 +299,44 @@ async function ask(question: string) {
   $('messages').append(bot);
   scrollChat();
   try {
-    const { ranked, method, note } = await retrieve(question);
-    const answer = selectAnswer(question, ranked, (t) => state.bm25!.idf(t));
-    bot.replaceChildren();
-    renderAnswer(bot, answer, ranked, method, note);
-    if (!answer.abstained && state.generate === 'on') await writeAnswer(bot, question, ranked);
+    if (isSummaryRequest(question)) {
+      const sentences = summarizeChunks(state.chunks);
+      bot.replaceChildren();
+      bot.append(el('p', 'label', 'Document overview · selected excerpts'));
+      const list = el('ul', 'summary-list');
+      for (const s of sentences) {
+        const item = el('li');
+        item.append(document.createTextNode(s.text + ' '), citeButton([s.page], [s.text]));
+        list.append(item);
+      }
+      if (sentences.length) bot.append(list);
+      else bot.append(el('p', 'abstain', 'Not enough readable text to make an overview.'));
+    } else {
+      const direct = sectionAnswer(question, removeRepeatedLines(state.doc!.pages));
+      if (direct) {
+        bot.replaceChildren();
+        renderAnswer(bot, direct, [], 'Matched document section');
+        previousTopic = question;
+        return;
+      }
+      const query = contextualQuestion(question, previousTopic);
+      const { ranked, method, note } = await retrieve(query);
+      const answer = selectAnswer(query, ranked, (t) => state.bm25!.idf(t));
+      bot.replaceChildren();
+      if (query !== question) bot.append(el('p', 'muted small', 'Searching with context from your previous question.'));
+      renderAnswer(bot, answer, ranked, method, note);
+      if (!answer.abstained) {
+        if (query === question) previousTopic = question;
+        if (state.generate === 'on') await writeAnswer(bot, query, ranked);
+      }
+    }
   } catch (err) {
     console.warn(err);
     bot.replaceChildren(el('p', 'error', 'Something went wrong while answering. Please try again.'));
   } finally {
     state.busy = false;
     $<HTMLButtonElement>('askBtn').disabled = false;
+    $<HTMLButtonElement>('newDoc').disabled = false;
     scrollChat();
   }
 }
@@ -372,11 +471,12 @@ ai.onProgress = (which, loaded, total) => {
 async function enableSemantic() {
   const box = $<HTMLInputElement>('semantic');
   state.semantic = 'loading';
+  box.disabled = true;
   showModelStatus('Preparing the embedding model...', 0);
   try {
     await ai.load('embed');
     state.semantic = 'on';
-    localStorage.setItem('pdfchat.semantic', '1');
+    storage.set('pdfchat.semantic', '1');
     if (state.doc) await indexVectors();
     else showModelStatus('');
   } catch (err) {
@@ -384,7 +484,7 @@ async function enableSemantic() {
     state.semantic = 'failed';
     box.checked = false;
     showModelStatus('The embedding model could not be loaded (offline, blocked, or unsupported browser). Using keyword search (BM25), which works fully offline.', undefined, 'warn');
-  }
+  } finally { box.disabled = false; }
 }
 
 async function indexVectors() {
@@ -393,10 +493,12 @@ async function indexVectors() {
   showModelStatus(`Embedding ${chunks.length} passages on your device...`);
   try {
     const vectors = await ai.embed(chunks.map((c) => c.text));
-    if (chunks === state.chunks) state.vectors = vectors;
+    if (chunks !== state.chunks || state.semantic !== 'on') return;
+    state.vectors = vectors;
     showModelStatus('');
   } catch (err) {
     console.warn(err);
+    if (chunks !== state.chunks || state.semantic !== 'on') return;
     state.vectors = null;
     showModelStatus('Embedding failed, so answers use keyword search (BM25).', undefined, 'warn');
   }
@@ -404,6 +506,7 @@ async function indexVectors() {
 
 async function enableGenerate() {
   const box = $<HTMLInputElement>('generate');
+  box.disabled = true;
   const support = await webgpuSupport();
   if (support !== 'ok') {
     state.generate = 'unsupported';
@@ -425,7 +528,7 @@ async function enableGenerate() {
     state.generate = 'failed';
     box.checked = false;
     showModelStatus('The writing model could not be loaded. Answers stay extractive quotes from the document.', undefined, 'warn');
-  }
+  } finally { box.disabled = false; }
 }
 
 // ---------- Wiring ----------
@@ -464,10 +567,15 @@ $('sample').addEventListener('click', async () => {
   }
 });
 $('newDoc').addEventListener('click', resetToLanding);
+$('cancelLoad').addEventListener('click', () => {
+  loadAbort?.abort();
+  setLoadStatus('Cancelling after the current processing step…');
+});
 $('askForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const input = $<HTMLInputElement>('question');
   const q = input.value;
+  if (state.busy || !q.trim()) return;
   input.value = '';
   void ask(q);
 });
@@ -475,7 +583,7 @@ $<HTMLInputElement>('semantic').addEventListener('change', (e) => {
   if ((e.target as HTMLInputElement).checked) void enableSemantic();
   else {
     state.semantic = 'off';
-    localStorage.removeItem('pdfchat.semantic');
+    storage.remove('pdfchat.semantic');
     showModelStatus('');
   }
 });
@@ -486,7 +594,7 @@ $<HTMLInputElement>('generate').addEventListener('change', (e) => {
     showModelStatus('');
   }
 });
-if (localStorage.getItem('pdfchat.semantic') === '1') {
+if (storage.get('pdfchat.semantic') === '1') {
   $<HTMLInputElement>('semantic').checked = true;
   void enableSemantic();
 }

@@ -1,4 +1,4 @@
-import { tokenize, wordCount } from './text';
+import { tokenize, wordCount, retrievalQuestion } from './text';
 import type { Chunk } from './chunk';
 
 export interface RankedChunk {
@@ -82,7 +82,7 @@ export function selectAnswer(
   const maxSentences = opts.maxSentences ?? 3;
   const threshold = opts.threshold ?? 0.5;
   const topChunks = opts.topChunks ?? 4;
-  const terms = [...new Set(tokenize(question))];
+  const terms = [...new Set(tokenize(retrievalQuestion(question)))];
   if (!terms.length || !ranked.length) return { abstained: true, confidence: 0, sentences: [] };
 
   const seen = new Set<string>();

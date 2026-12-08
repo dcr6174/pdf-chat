@@ -108,3 +108,22 @@ describe('scoring helpers', () => {
     expect(similarityConfidence(0.9)).toBe(1);
   });
 });
+
+
+describe('live sample suggested-question regression', () => {
+  const sample = chunkPages([
+    { page: 1, text: 'After the fixed term the tenancy continues on a rolling monthly basis unless either party ends it.\n3. Rent\nThe rent is 1,150 pounds per calendar month. Rent is payable in advance on the 1st day of each month by standing order to the account named in Schedule A. If rent is more than 14 days late, the Landlord may charge interest at 3% above the Bank of England base rate on the late amount.' },
+    { page: 2, text: '5. Bills and utilities\nThe Tenant is responsible for electricity, gas, water, broadband and council tax from the start date.' },
+    { page: 3, text: '9. Access and inspections\nThe Landlord or their agent may inspect the property up to four times a year.' },
+  ]);
+  const bm = new BM25(sample.map(c => c.text));
+  const answer = (q: string) => selectAnswer(q, bm.search(q).map((h, rank) => ({chunk: sample[h.index], rank})), t => bm.idf(t));
+  it.each(['What does the “Rent” section say?', 'What does the ‘Rent’ section say?', 'What does the "Rent" section say?', 'What is said about the rent?', 'How much is the monthly rent?'])('finds rent on page one for %s', q => {
+    const a = answer(q);
+    expect(a.abstained).toBe(false);
+    expect(a.sentences.some(s => s.page === 1 && s.text.includes('1,150 pounds'))).toBe(true);
+  });
+  it('still abstains for an unsupported heading', () => {
+    expect(answer('What does the “Swimming pool” section say?').abstained).toBe(true);
+  });
+});
